@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Water Tank 3D | نظام إدارة الخزان الذكي</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <!-- مكتبات Three.js للثري دي و Chart.js للرسوم البيانية -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+
+  <!-- بانر طوارئ عند اكتشاف تسريب -->
+  <div id="leakBanner" class="leak-banner hidden">
+    🚨 تحذير طارئ: تم اكتشاف تسريب مياه! تم إيقاف المضخة تلقائيًا لحماية النظام.
+  </div>
+
+  <!-- الشريط العلوي -->
+  <header class="navbar">
+    <div class="brand">
+      <div class="logo-dot"></div>
+      <div>
+        <h1>AquaTwin <span>3D</span></h1>
+        <p>Smart Water Tank Management System</p>
+      </div>
+    </div>
+    <div class="nav-status">
+      <span class="badge-live" id="connectionStatus">● متصل بالسيرفر</span>
+      <span class="last-update">آخر تحديث: <b id="lastSeen">--:--:--</b></span>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- القسم الرئيسي: مجسم 3D + الكروت الحية -->
+    <section class="hero-grid">
+      
+      <!-- حاوية الخزان ثلاثي الأبعاد -->
+      <div class="card twin-card">
+        <div class="card-header">
+          <div>
+            <h2>التوأم الرقمي للخزان (3D Digital Twin)</h2>
+            <small>اسحب بالماوس لتدوير الخزان • التموج يتفاعل مع مستوى المياه والمضخة</small>
+          </div>
+          <span id="tankStateBadge" class="status-pill normal">طبيعي</span>
+        </div>
+        <div id="tank3dContainer" class="canvas-3d"></div>
+        <div class="twin-footer">
+          <div>نسبة الامتلاء: <strong id="levelBigText">45%</strong></div>
+          <div>حساس Ultrasonic: <strong>نشط</strong></div>
+          <div>الوضع الحالي: <strong id="modeBadgeText">AUTO</strong></div>
+        </div>
+      </div>
+
+      <!-- لوحة القراءات والتحكم -->
+      <div class="right-column">
+        <!-- 4 كروت للقراءات -->
+        <div class="kpi-grid">
+          <div class="card kpi">
+            <span class="kpi-label">مستوى المياه</span>
+            <h3 id="waterLevelVal">45%</h3>
+            <div class="progress-bar"><div id="waterProgress" style="width: 45%"></div></div>
+          </div>
+
+          <div class="card kpi">
+            <span class="kpi-label">معدل التدفق (YF-S201)</span>
+            <h3 id="flowRateVal">0.0 <small>L/min</small></h3>
+            <p class="kpi-sub">الإجمالي: <span id="totalLitersVal">124.5</span> لتر</p>
+          </div>
+
+          <div class="card kpi" id="leakCard">
+            <span class="kpi-label">حساس التسريب</span>
+            <h3 id="leakStatusVal" class="text-safe">لا يوجد تسريب</h3>
+            <p class="kpi-sub">مراقبة مستمرة 24/7</p>
+          </div>
+
+          <div class="card kpi">
+            <span class="kpi-label">حالة المضخة (Relay)</span>
+            <h3 id="pumpStatusVal">متوقفة OFF</h3>
+            <p class="kpi-sub" id="pumpModeSub">تحكم تلقائي ذكي</p>
+          </div>
+        </div>
+
+        <!-- لوحة التحكم عن بُعد -->
+        <div class="card control-card">
+          <h2>لوحة التحكم عن بُعد (Remote Control)</h2>
+          
+          <div class="control-row">
+            <span>وضع التشغيل:</span>
+            <div class="mode-switch">
+              <button id="btnAuto" class="active" onclick="setMode('AUTO')">تلقائي AUTO</button>
+              <button id="btnManual" onclick="setMode('MANUAL')">يدوي MANUAL</button>
+            </div>
+          </div>
+
+          <div class="control-row">
+            <span>التحكم اليدوي في المضخة:</span>
+            <div class="pump-btns">
+              <button id="btnPumpOn" class="btn-on" onclick="setManualPump(true)" disabled>تشغيل ON</button>
+              <button id="btnPumpOff" class="btn-off" onclick="setManualPump(false)" disabled>إيقاف OFF</button>
+            </div>
+          </div>
+
+          <div class="thresholds-box">
+            <label>حدود التشغيل التلقائي (%):</label>
+            <div class="inputs-row">
+              <div>
+                <small>تشغيل أقل من:</small>
+                <input type="number" id="minLevelInput" value="20" min="5" max="80">
+              </div>
+              <div>
+                <small>إيقاف عند:</small>
+                <input type="number" id="maxLevelInput" value="90" min="20" max="100">
+              </div>
+              <button class="btn-save" onclick="saveThresholds()">حفظ الحدود</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- وضع المحاكاة للعرض التقديمي (Demo Mode) -->
+        <div class="card sim-card">
+          <div class="sim-header">
+            <h3>🧪 وضع المحاكاة المباشرة (للتجربة والعرض بدون هاردوير)</h3>
+          </div>
+          <div class="sim-controls">
+            <div class="sim-slider">
+              <label>تجربة تغيير منسوب المياه: <b id="simLevelLabel">45%</b></label>
+              <input type="range" id="simLevelRange" min="0" max="100" value="45" oninput="simulateHardware()">
+            </div>
+            <button id="simLeakBtn" class="btn-sim-leak" onclick="toggleSimLeak()">محاكاة حدوث تسريب 💧</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- قسم الرسم البياني وسجل الأحداث -->
+    <section class="analytics-grid">
+      <div class="card chart-card">
+        <h2>تحليل مستوى المياه ومعدل التدفق مع الوقت</h2>
+        <canvas id="telemetryChart"></canvas>
+      </div>
+
+      <div class="card logs-card">
+        <h2>سجل الأحداث والتنبيهات المباشر</h2>
+        <ul id="logsList" class="logs-list"></ul>
+      </div>
+    </section>
+
+    <!-- قسم فكرة المشروع ومجالات التوسع -->
+    <section class="card about-section">
+      <h2>الرؤية الهندسية ومجالات التطبيق</h2>
+      <p>
+        يعالج النظام مشاكل الخزانات التقليدية (الفيضان، النفاد المفاجئ، التسريب غير الملحوظ، والتشغيل اليدوي) عبر ربط ESP بمتحكمات وحساسات ذكية مع توأم رقمي ثلاثي الأبعاد للتحكم عن بُعد.
+      </p>
+      <div class="use-cases-grid">
+        <div class="use-case">
+          <h4>🐟 مزارع الأسماك</h4>
+          <p>الحفاظ على منسوب المياه والأكسجين داخل الأحواض ومنع نفاد المياه المفاجئ الذي يهدد الثروة السمكية.</p>
+        </div>
+        <div class="use-case">
+          <h4>🌱 الصوب الزراعية</h4>
+          <p>ضبط كميات الري بدقة عبر حساس التدفق ومنع هدر المياه والأسمدة في شبكات الري.</p>
+        </div>
+        <div class="use-case">
+          <h4>🏭 المصانع والمستشفيات</h4>
+          <p>ضمان استمرارية مياه التبريد والتشغيل دون توقف مفاجئ واكتشاف أي تسريب مبكرًا.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
